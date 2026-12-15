@@ -405,3 +405,263 @@ app.put("/api/order/:id", async (req, res) => {
 app.listen(3000, () => {
     console.log("Server running on port 3005");
 });
+const cartSchema2 = new mongoose.Schema({
+    userName: {
+        type: String,
+        required: true
+    },
+    productId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Product",
+        required: true
+    },
+    quantity: {
+        type: Number,
+        required: true
+    },
+    addedAt: {
+        type: Date,
+        default: Date.now
+    }
+});
+
+const Cart2 = mongoose.model("Cart2", cartSchema2);
+
+app.post("/api/cart", async (req, res) => {
+    try {
+        const { userName, productId, quantity } = req.body;
+
+        const product = await Product.findById(productId);
+
+        if (!product) {
+            return res.status(404).json({
+                message: "Product not found"
+            });
+        }
+
+        const cart = await Cart.create({
+            userName,
+            productId,
+            quantity
+        });
+
+        res.status(201).json({
+            message: "Product added to cart",
+            cart
+        });
+
+    } catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+});
+
+
+app.get("/api/cart/:userName", async (req, res) => {
+    try {
+        const cart = await Cart.find({
+            userName: req.params.userName
+        }).populate("productId");
+
+        res.json(cart);
+
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+
+app.put("/api/cart/:id", async (req, res) => {
+    try {
+        const cart = await Cart.findByIdAndUpdate(
+            req.params.id,
+            { quantity: req.body.quantity },
+            { new: true, runValidators: true }
+        );
+
+        if (!cart) {
+            return res.status(404).json({
+                message: "Cart item not found"
+            });
+        }
+
+        res.json({
+            message: "Cart quantity updated",
+            cart
+        });
+
+    } catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+});
+
+
+app.delete("/api/cart/:id", async (req, res) => {
+    try {
+        const cart = await Cart.findByIdAndDelete(req.params.id);
+
+        if (!cart) {
+            return res.status(404).json({
+                message: "Cart item not found"
+            });
+        }
+
+        res.json({
+            message: "Cart item removed successfully"
+        });
+
+    } catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+});
+
+
+const orderSchema3 = new mongoose.Schema({
+    userName: {
+        type: String,
+        required: true
+    },
+    products: [{
+        productId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Product"
+        },
+        productName: String,
+        quantity: Number,
+        price: Number
+    }],
+    totalAmount: {
+        type: Number,
+        required: true
+    },
+    orderStatus: {
+        type: String,
+        default: "Pending"
+    },
+    orderDate: {
+        type: Date,
+        default: Date.now
+    }
+});
+
+const Order3 = mongoose.model("Order3", orderSchema3);
+
+app.post("/api/orders", async (req, res) => {
+    try {
+        const { userName } = req.body;
+
+        const cartItems = await Cart2.find({ userName });
+
+        if (!cartItems.length) {
+            return res.status(400).json({
+                message: "Cart is empty"
+            });
+        }
+
+        let totalAmount = 0;
+        const products = [];
+
+        for (const item of cartItems) {
+            const product = await Product.findById(item.productId);
+
+            if (!product) {
+                return res.status(404).json({
+                    message: "Product not found"
+                });
+            }
+
+            if (product.stock < item.quantity) {
+                return res.status(400).json({
+                    message: "Insufficient stock for " + product.productName
+                });
+            }
+
+            totalAmount += product.price * item.quantity;
+
+            products.push({
+                productId: product._id,
+                productName: product.productName,
+                quantity: item.quantity,
+                price: product.price
+            });
+        }
+
+        for (const item of cartItems) {
+            await Product.findByIdAndUpdate(
+                item.productId,
+                { $inc: { stock: -item.quantity } }
+            );
+        }
+
+        const order = await Order3.create({
+            userName,
+            products,
+            totalAmount,
+            orderStatus: "Placed"
+        });
+
+        await Cart2.deleteMany({ userName });
+
+        res.status(201).json({
+            message: "Order placed successfully",
+            order
+        });
+
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+
+app.get("/api/orders", async (req, res) => {
+    try {
+        const orders = await Order3.find();
+
+        res.json(orders);
+
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+
+app.get("/api/orders/:id", async (req, res) => {
+    try {
+        const order = await Order3.findById(req.params.id);
+
+        if (!order) {
+            return res.status(404).json({
+                message: "Order not found"
+            });
+        }
+
+        res.json(order);
+
+    } catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+});
+
+
+app.put("/api/orders/:id/status", async (req, res) => {
+    try {
+        const order = await Order3.findByIdAndUpdate(
+            req.params.id,
+            { orderStatus: req.body.orderStatus },
+            { new: true, runValidators: true }
+        );
+
+        if (!order) {
+            return res.status(404).json({
+                message: "Order not found"
+            });
+        }
+
+        res.json({
+            message: "Order status updated successfully",
+            order
+        });
+
+    } catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+});
